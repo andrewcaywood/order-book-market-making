@@ -20,8 +20,6 @@ class Order:
     cancel_requested_at: datetime | None = None
     cancel_effective_at: datetime | None = None
 
-    # TODO: validate timezone awareness and delay ordering before replay.
-
     @property
     def remaining_quantity(self) -> float:
         return self.quantity - self.filled_quantity
@@ -35,7 +33,7 @@ class Trade:
     side: Side
     price: float
     quantity: float
-    fee: float = 0.0  # Positive charge; negative rebate.
+    fee: float = 0.0  # Negative for a rebate.
 
     @property
     def inventory_delta(self) -> float:
