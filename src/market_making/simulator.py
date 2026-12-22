@@ -169,8 +169,7 @@ class Simulator:
         heappush(self._actions, (timestamp, next(self._sequence), action, order_id))
 
     def _process_due(self, timestamp: datetime) -> None:
-        # TODO: exact-time actions currently slip to the next event; use <=.
-        while self._actions and self._actions[0][0] < timestamp:
+        while self._actions and self._actions[0][0] <= timestamp:
             _, _, action, order_id = heappop(self._actions)
             order = self.orders[order_id]
             if action == "activate" and order.status == "pending":
