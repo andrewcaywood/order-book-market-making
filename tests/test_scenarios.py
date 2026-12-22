@@ -1,6 +1,6 @@
 from unittest import TestCase
 
-from market_making.scenarios import replay, stable_market
+from market_making.scenarios import replay, stable_market, upward_drift
 from market_making.simulator import SimulatorConfig
 from market_making.strategies import InventoryAwareStrategy, SymmetricStrategy
 
@@ -39,3 +39,22 @@ class ScenarioTests(TestCase):
                 self.assertAlmostEqual(sim.position.fees_paid, fees)
                 self.assertAlmostEqual(sim.position.cash, ending_cash)
                 self.assertAlmostEqual(sim.position.mtm_value, ending_cash)
+
+    def test_upward_drift_respects_short_limit(self) -> None:
+        events = upward_drift()
+        cases = (
+            (SYMMETRIC, 102, 994.97),
+            (INVENTORY_AWARE, 103, 995.96),
+        )
+        for strategy, second_ask, ending_mtm in cases:
+            with self.subTest(strategy=strategy):
+                sim = replay(events, strategy, CONFIG, INITIAL_CASH)
+                self.assertEqual(
+                    [row.inventory for row in sim.history], [0, -1, -2, -2]
+                )
+                self.assertEqual(
+                    [(fill.side, fill.price) for fill in sim.fills],
+                    [("sell", 101), ("sell", second_ask)],
+                )
+                self.assertEqual(sim.position.midpoint, 103)
+                self.assertAlmostEqual(sim.position.mtm_value, ending_mtm)

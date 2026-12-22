@@ -38,6 +38,18 @@ def stable_market() -> tuple[MarketEvent, ...]:
     )
 
 
+def upward_drift() -> tuple[MarketEvent, ...]:
+    return (
+        _event(0, 100),
+        _event(1, 101, "buy", 1),
+        _event(2, 102, "buy", 1),
+        _event(3, 103, "buy", 1),
+    )
+
+
+# TODO: Add a falling-price fixture to exercise the long inventory limit.
+
+
 def replay(
     events: tuple[MarketEvent, ...],
     strategy: SymmetricStrategy,
