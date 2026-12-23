@@ -50,6 +50,14 @@ def upward_drift() -> tuple[MarketEvent, ...]:
 # TODO: Add a falling-price fixture to exercise the long inventory limit.
 
 
+def adverse_selection() -> tuple[MarketEvent, ...]:
+    return (
+        _event(0, 100),
+        _event(1, 100, "sell", 0.5),
+        _event(2, 97),
+    )
+
+
 def replay(
     events: tuple[MarketEvent, ...],
     strategy: SymmetricStrategy,

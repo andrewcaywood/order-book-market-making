@@ -1,6 +1,11 @@
 from unittest import TestCase
 
-from market_making.scenarios import replay, stable_market, upward_drift
+from market_making.scenarios import (
+    adverse_selection,
+    replay,
+    stable_market,
+    upward_drift,
+)
 from market_making.simulator import SimulatorConfig
 from market_making.strategies import InventoryAwareStrategy, SymmetricStrategy
 
@@ -58,3 +63,21 @@ class ScenarioTests(TestCase):
                 )
                 self.assertEqual(sim.position.midpoint, 103)
                 self.assertAlmostEqual(sim.position.mtm_value, ending_mtm)
+
+    def test_adverse_mark_after_buy_without_another_fill(self) -> None:
+        events = adverse_selection()
+        for strategy in (SYMMETRIC, INVENTORY_AWARE):
+            with self.subTest(strategy=strategy):
+                sim = replay(events, strategy, CONFIG, INITIAL_CASH)
+                self.assertEqual(len(sim.fills), 1)
+                self.assertEqual(sim.fills[0].timestamp, events[1].timestamp)
+                after_fill, after_drop = sim.history[1:]
+                self.assertEqual(after_fill.inventory, 0.5)
+                self.assertEqual(after_drop.inventory, after_fill.inventory)
+                self.assertEqual(after_drop.cash, after_fill.cash)
+                self.assertEqual(after_drop.fees_paid, after_fill.fees_paid)
+                self.assertEqual(sim.position.midpoint, 97)
+                self.assertAlmostEqual(after_drop.mtm_value, 998.505)
+                self.assertAlmostEqual(
+                    after_drop.mtm_value - after_fill.mtm_value, -1.5
+                )
