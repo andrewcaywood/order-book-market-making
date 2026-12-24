@@ -50,12 +50,8 @@ def replay_top_of_book(
         timestamp = message.timestamp.astimezone(timezone.utc)
         if previous is not None and timestamp < previous:
             raise ValueError("Book updates must arrive in chronological order.")
-
         previous = timestamp
         _apply_levels(bids, message.bids)
         _apply_levels(asks, message.asks)
         if bids and asks:
             yield MarketEvent(timestamp, max(bids), min(asks))
-
-
-# TODO: Map a sample from the historical feed into these book messages.
