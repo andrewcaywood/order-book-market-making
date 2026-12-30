@@ -1,3 +1,4 @@
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -27,21 +28,24 @@ def main() -> None:
     )
 
     print(f"{len(events)} events | {config}")
-    for strategy in strategies:
-        sim = replay(events, strategy, config)
-        tick = Decimal(str(TICK_SIZE))
-        for order in sim.orders.values():
-            if Decimal(str(order.price)) % tick:
-                raise ValueError(f"Off-tick order: {order.price}")
-        peak = max(abs(row.inventory) for row in sim.history)
-        print(
-            f"{strategy}: orders={len(sim.orders)}, fills={len(sim.fills)}, "
-            f"peak inventory={peak:.8f} BTC, "
-            f"final inventory={sim.position.inventory:.8f} BTC, "
-            f"MTM P&L={sim.position.mtm_value:.6f} USD"
-        )
+    for assumption in ("volume_limited_trade_through", "optimistic_touch"):
+        print(f"\n{assumption}")
+        settings = replace(config, fill_assumption=assumption)
+        for strategy in strategies:
+            sim = replay(events, strategy, settings)
+            tick = Decimal(str(TICK_SIZE))
+            for order in sim.orders.values():
+                if Decimal(str(order.price)) % tick:
+                    raise ValueError(f"Off-tick order: {order.price}")
+            peak = max(abs(row.inventory) for row in sim.history)
+            print(
+                f"{strategy}: orders={len(sim.orders)}, fills={len(sim.fills)}, "
+                f"peak inventory={peak:.8f} BTC, "
+                f"final inventory={sim.position.inventory:.8f} BTC, "
+                f"MTM P&L={sim.position.mtm_value:.6f} USD"
+            )
 
 
-# TODO: Compare trade-through fills with an optimistic touch model.
+# TODO: Repeat with fees and activation and cancellation delays.
 if __name__ == "__main__":
     main()

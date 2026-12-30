@@ -8,6 +8,9 @@ from typing import Iterable, Literal
 from .models import Order, PositionState, Side, Trade
 
 
+FillAssumption = Literal["volume_limited_trade_through", "optimistic_touch"]
+
+
 @dataclass(frozen=True, slots=True)
 class SimulatorConfig:
     activation_delay: timedelta = timedelta(0)
@@ -15,8 +18,13 @@ class SimulatorConfig:
     order_size: float = 1.0
     max_inventory: float = 10.0
     fee_rate: float = 0.0
+    fill_assumption: FillAssumption = "volume_limited_trade_through"
 
     def __post_init__(self) -> None:
+        if self.fill_assumption not in (
+            "volume_limited_trade_through", "optimistic_touch"
+        ):
+            raise ValueError("Unknown fill assumption.")
         if min(self.activation_delay, self.cancellation_delay) < timedelta(0):
             raise ValueError("Delays must be nonnegative.")
         for value in (self.order_size, self.max_inventory):
@@ -70,7 +78,9 @@ Action = Literal["activate", "cancel"]
 
 
 class Simulator:
-    fill_assumption = "volume_limited_trade_through"
+    @property
+    def fill_assumption(self) -> FillAssumption:
+        return self.config.fill_assumption
 
     def __init__(
         self,
@@ -187,15 +197,16 @@ class Simulator:
         if event.trade_price is None or event.trade_quantity == 0:
             return
         side: Side = "buy" if event.aggressor_side == "sell" else "sell"
+        allow_touch = self.fill_assumption == "optimistic_touch"
         eligible = [
             order
             for order in self.orders.values()
             if order.status == "active"
             and order.side == side
             and (
-                event.trade_price < order.price
-                if side == "buy"
-                else event.trade_price > order.price
+                (allow_touch and event.trade_price == order.price)
+                or (side == "buy" and event.trade_price < order.price)
+                or (side == "sell" and event.trade_price > order.price)
             )
         ]
         # Stable sort preserves submission order for equal price and time.
