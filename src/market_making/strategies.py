@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from math import isfinite
 
 from .models import Order, Side
@@ -16,14 +17,24 @@ def _quotes(
     inventory: float,
     half_spread: float,
     sensitivity: float,
+    tick_size: float | None,
 ) -> Quotes:
     if not isfinite(midpoint) or midpoint <= 0:
         raise ValueError("Midpoint must be finite and positive.")
     if not isfinite(inventory):
         raise ValueError("Inventory must be finite.")
-    center = midpoint - sensitivity * inventory
-    bid = center - half_spread
-    ask = center + half_spread
+    if tick_size is None:
+        center = midpoint - sensitivity * inventory
+        bid, ask = center - half_spread, center + half_spread
+    else:
+        shift = Decimal(str(sensitivity)) * Decimal(str(inventory))
+        center = Decimal(str(midpoint)) - shift
+        spread = Decimal(str(half_spread))
+        bid, ask = center - spread, center + spread
+        tick = Decimal(str(tick_size))
+        bid = (bid / tick).to_integral_value(rounding=ROUND_FLOOR) * tick
+        ask = (ask / tick).to_integral_value(rounding=ROUND_CEILING) * tick
+        bid, ask = float(bid), float(ask)
     if not all(isfinite(price) and price > 0 for price in (bid, ask)):
         raise ValueError("Parameters produce invalid quote prices.")
     return Quotes(bid=bid, ask=ask)
@@ -32,27 +43,35 @@ def _quotes(
 @dataclass(frozen=True, slots=True)
 class SymmetricStrategy:
     half_spread: float
+    tick_size: float | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isfinite(self.half_spread) or self.half_spread <= 0:
             raise ValueError("Half-spread must be finite and positive.")
 
+        if self.tick_size is not None:
+            if not isfinite(self.tick_size) or self.tick_size <= 0:
+                raise ValueError("Tick size must be finite and positive.")
+
     def quotes(self, midpoint: float, inventory: float = 0.0) -> Quotes:
-        return _quotes(midpoint, inventory, self.half_spread, 0.0)
+        return _quotes(midpoint, inventory, self.half_spread, 0.0, self.tick_size)
 
     def post(self, simulator: Simulator) -> tuple[Order, ...]:
         """Submit one pair; the caller owns cancellation and replacement."""
         if simulator.current_time is None or simulator.position.midpoint is None:
             raise RuntimeError("Process a market event before posting quotes.")
         inventory = simulator.position.inventory
-        quotes = self.quotes(simulator.position.midpoint, inventory)
+        midpoint = simulator.position.midpoint
+        if self.tick_size is not None:
+            bid = Decimal(str(simulator.best_bid))
+            ask = Decimal(str(simulator.best_ask))
+            midpoint = float((bid + ask) / 2)
+        quotes = self.quotes(midpoint, inventory)
         reserved: dict[Side, float] = {"buy": 0.0, "sell": 0.0}
         for order in simulator.orders.values():
             if order.status in ("pending", "active"):
                 reserved[order.side] += order.remaining_quantity
 
-        # TODO: expose inventory-clamped sizes in quote previews, including
-        # capacity still reserved by orders awaiting cancellation.
         orders = []
         sides: tuple[tuple[Side, float, float], ...] = (
             ("buy", quotes.bid, inventory),
@@ -79,4 +98,6 @@ class InventoryAwareStrategy(SymmetricStrategy):
             raise ValueError("Sensitivity must be finite and nonnegative.")
 
     def quotes(self, midpoint: float, inventory: float = 0.0) -> Quotes:
-        return _quotes(midpoint, inventory, self.half_spread, self.sensitivity)
+        return _quotes(
+            midpoint, inventory, self.half_spread, self.sensitivity, self.tick_size
+        )
